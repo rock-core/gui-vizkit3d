@@ -12,6 +12,9 @@
 #include <QDockWidget>
 #endif
 #include <algorithm>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include "Vizkit3DBase.hpp"
 #include "Vizkit3DWidget.hpp"
@@ -278,6 +281,24 @@ Vizkit3DWidget::Vizkit3DWidget(QWidget* parent,const QString &world_name,bool au
     }
     if (!window_root->containsNode(osgviz->getRootNode().get())) {
         window_root->addChild(osgviz->getRootNode());
+    }
+#endif
+
+    // keep the CPUs of the thread as they are: by default the viewer's setUpThreading() (run by realize()) pins the
+    // main thread to CPU 0 when single threaded, and every thread started from it later inherits that - the worker
+    // threads of the application end up sharing one CPU. Without configureAffinity() OpenThreads would set all CPUs
+    // instead (also over a taskset), so the viewer gets the ones the thread has now.
+    window->setUseConfigureAffinity(false);
+#ifdef __linux__
+    cpu_set_t cpus;
+    if (sched_getaffinity(0, sizeof(cpus), &cpus) == 0) {
+        OpenThreads::Affinity affinity;
+        for (unsigned int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+            if (CPU_ISSET(cpu, &cpus)) {
+                affinity.add(cpu);
+            }
+        }
+        window->setProcessorAffinity(affinity);
     }
 #endif
 
